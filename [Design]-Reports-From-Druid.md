@@ -2,9 +2,9 @@
 
 This document describes the design to generate the data for the dashboards from Druid and export the data to cloud storage. This mainly consists of following modules
 
-	1. **Configure Report API** - which is used to request for a new report.
-	2. **Disable Report API** - which is used to disable report generation.
-	3. **Report Data Generator** - is a spark job runs as per schedule time, generates data out of druid and exports data to cloud storage for each requests submitted.
+1. **Configure Report API** - which is used to request for a new report.
+2. **Disable Report API** - which is used to disable report generation.
+3. **Report Data Generator** - is a spark job runs as per schedule time, generates data out of druid and exports data to cloud storage for each requests submitted.
 
 
 ## Configure Report API:
