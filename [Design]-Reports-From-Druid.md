@@ -145,10 +145,24 @@ This document describes the design to generate the data for the dashboards from 
 	- saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "DISABLED"
 
 
-## Report Data Generator:
+## Report Data Generator Data Product:
 
-	- search through cassandra platform_db.job_request table for job_name = "druid-reports" and status = "ENABLED"
-	- Execute druid query for each reports from the list
-	- Save query response json to azure as "report-data/report-id.json"
-	- Updates URL path in "report-id.json"
-	- can be re-run as and when required similar to other data products
+* **Input:**
+
+	- Get reports list from config, if null/empty search through cassandra platform_db.job_request table for job_name = "druid-reports" and status = "ENABLED"
+	- Reading from config enables to re-generate reports only for certain requests.
+
+		Example:
+		 If only report-1 & report-2 needs to be re-run - 
+		 	Step1: Update data-product config with above report ids.
+		 	Step2: Run the spark job.
+
+* **Output:**
+
+	- Uploads report output data to azure
+
+* **Algorithm:**
+
+	- Read druid query from azure and execute for each reports in the list
+	- Updates report data URL complete path in report config json in azure.
+
