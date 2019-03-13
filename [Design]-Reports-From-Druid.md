@@ -4,12 +4,12 @@ This document describes the design to generate the data for the dashboards from 
 
 1. **Configure Report API** - which is used to request for a new report.
 2. **Disable Report API** - which is used to disable report generation.
-3. **Report Data Generator** - is a spark job runs as per schedule time, generates data out of druid and exports data to cloud storage for each requests submitted.
+3. **Report Data Generator** - is a spark job runs as per schedule time, generates data out of druid and exports data to cloud storage for each requests enabled.
 
 
 ## Configure Report API:
 
-* **Inputs:**
+* **Input:**
 
 	- channel
 	- interval
@@ -17,7 +17,7 @@ This document describes the design to generate the data for the dashboards from 
 	- query
 
 
-	**Request**
+	**Request Object**
 	```
 	{
 	    "id": "sunbird.analytics.report.submit",
@@ -72,16 +72,19 @@ This document describes the design to generate the data for the dashboards from 
 	```
 
 
-* **Outputs:**
+* **Output:**
 
-	- Saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "SUBMITTED"
+	- Saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "ENABLED"
 	- Save "report-id.json" to azure
 	- Takes druid query from request if any or build druid query from other inputs
 	- save druid query: We have following 2 approaches
 
-		**Approach 1:** Save indivisual report queries seperatly in azure - **druid/queries/report-id-1.txt** **druid/queries/report-id-2.txt** 
+		**Approach 1:** Save indivisual report queries seperatly in azure 
+                    
+                    druid/queries/report-id-1.txt
+                    druid/queries/report-id-2.txt
 
-		**Approach 2:** Save all queries in one xml file.
+		**Approach 2:** Save all queries in one xml file like this
 
 		```
 		<?xml version = "1.0" encoding = "utf-8"?>
@@ -133,18 +136,18 @@ This document describes the design to generate the data for the dashboards from 
 
 ## Disable Report API:
 
-* **Inputs:**
+* **Input:**
 
 	- report-id
 
-* **Outputs:**
+* **Output:**
 
 	- saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "DISABLED"
 
 
 ## Report Data Generator:
 
-	- search through cassandra platform_db.job_request table for job_name = "druid-reports" and status = "SUBMITTED"
+	- search through cassandra platform_db.job_request table for job_name = "druid-reports" and status = "ENABLED"
 	- Execute druid query for each reports from the list
 	- Save query response json to azure as "report-data/report-id.json"
 	- Updates URL path in "report-id.json"
