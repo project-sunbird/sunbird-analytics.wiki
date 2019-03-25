@@ -5,7 +5,7 @@ This document describes the design to generate the data for the portal dashboard
 ![Design Image]()
 
 1. **Configure Report API** - This API will be used to submit a request for configuration of a new report.
-2. **Job Scheduler Engine** - This Scheduler submits reports for execution.
+2. **Job Scheduler Engine** - This Scheduler will submit the reports for execution based on execution frequency.
 3. **Disable Report API** - This API will mark an existing report as disabled and will be excluded from the list of reports to be executed.
 4. **Report Data Generator** - The report data generator will be a spark job which will generate report data file by executing the query configured in the report configuration against the druid data store. The report data file will then be exported to cloud storage to complete the report execution.
 
@@ -15,10 +15,12 @@ This document describes the design to generate the data for the portal dashboard
 * **Input:**
 
 	- ReportName
+    - QueryEngine - druid/cassandra/ES
+    - ExecutionFrequency - Daily/Weekly/Monthly
 	- ChannelId
-	- ReportInterval (e.g. LAST_7_DAYS, LAST_MONTH, CUSTOM_DATES etc.)
+	- ReportInterval
 	- JsonQuery
-
+	- OutputFormat - json/csv
 
 	**Request Object**
 	```
@@ -32,8 +34,11 @@ This document describes the design to generate the data for the portal dashboard
 	   },
 	   "request":{
 	      "channel_id":"in.ekstep",
-	      "report_name":"avg_collection_downloads"
+	      "report_name":"avg_collection_downloads",
+	      "query_engine": "druid",
+	      "execution_frequency": "Daily",
 	      "report_interval":"LAST_7_DAYS",
+	      "output_format": "json"
 	      "query_json":{
 	         "queryType":"groupBy",
 	         "dataSource":"telemetry-events",
@@ -74,26 +79,56 @@ This document describes the design to generate the data for the portal dashboard
 
 * **Output:**
 
-	The individual report configurations can be saved to a Cassandra table. The druid query JSON will be saved to Azure blob storage and the following will be the fields in the report configuration table. The report generator spark job will iterate through the list of enabled reports, insert a record into the platform_db.job_request table, generate the report from druid and update the status of the execution once the execution is complete. We can also include the report execution frequency if necessary.
+	The individual report configurations can be saved to a Cassandra table. The druid query JSON will be saved to Azure blob storage and the following will be the fields in the report configuration table. 
 
-```
-# Schema of table
+	```
+	# Schema of table
 
-TABLE platform_db.druid_report_config (
-  report_id text,
-  report_name text,
-  report_interval text,
-  query_engine text,
-  execution_frequency text,
-  is_enabled boolean,
-  report_query_location text,
-  report_output_format text,
-  report_output_location text,
-  report_output_filename text,
-  PRIMARY KEY (report_id) );
-)
-```
+	TABLE platform_db.druid_report_config (
+	  report_id text,
+	  report_name text,
+	  report_interval text,
+	  query_engine text,
+	  execution_frequency text,
+	  is_enabled boolean,
+	  report_query_location text,
+	  report_output_format text,
+	  report_output_location text,
+	  report_output_filename text,
+	  PRIMARY KEY (report_id) );
+	)
+	```
+
+* **Output location and file format of query:**
+
+
+	```
+	/druid-reports/query/druid/report-id.json
+	/druid-reports/query/cassandra/report-id.cql
+	```
+
+* **Report Intervals:**
+
+	```
+    YESTERDAY
+    LAST_7_DAYS
+    LAST_30_DAYS
+    LAST_MONTH
+    LAST_6_MONTHS
+    LAST_YEAR
+    StartDate(DD/MM/YYYY)-EndDate(DD/MM/YYYY)
+    ```
 	
+## Job Scheduler Engine:
+
+* **Input:**
+
+	- `druid_report_config` cassandra table
+
+* **Output:**
+
+	- Based on execution_frequency in `platform_db.druid_report_config` submits a request for execution by inserting a record in `platform_db.job_request` Cassandra table.
+
 
 ## Disable Report API:
 
@@ -103,22 +138,27 @@ TABLE platform_db.druid_report_config (
 
 * **Output:**
 
-	- The report will be disabled in the platform_db.druid_report_config Cassandra table
+	- The report will be disabled in the `platform_db.druid_report_config` Cassandra table
 
 
 ## Report Data Generator Data Product:
 
 * **Input:**
 
-	Cassandra table where the reports are configured or the XML file with the report configurations.
+	- Set of Requests
+
+		**`i.e`** All records in `platform_db.job_request` where status=`SUBMITTED` and job_name=`druid-reports`
 
 * **Output:**
 
-	Obtain a list of reports which are enabled and extract the druid query from the configuration.
+	- Report data file will be saved in Azure with specified format
+    - `platform_db.job_request` table will be updated with job status and output file details will be updated in `platform_db.druid_report_config`
 
-* **Algorithm:**
+* **Output location and file format in Azure:**
 
-	Uploads the generated report with the configured filename to Azure blob storage.
+	Once a request has been submitted and processing complete, the report data file with the name of the file being the report name suffixed with genaration date saved under :
 
-
-
+	```
+	/druid-reports/report-id/report-name-mmddyyyy.csv
+	/druid-reports/report-id/report-name-mmddyyyy.json
+	```
