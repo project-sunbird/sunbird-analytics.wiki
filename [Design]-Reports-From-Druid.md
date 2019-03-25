@@ -1,138 +1,99 @@
 ## Introduction:
 
-This document describes the design to generate the data for the dashboards from Druid and export the data to cloud storage. This mainly consists of following modules
+This document describes the design to generate the data for the portal dashboards from Druid OLAP data store and export the report data to cloud storage. This mainly consists of following modules
 
-1. **Configure Report API** - which is used to request for a new report.
-2. **Disable Report API** - which is used to disable report generation.
-3. **Report Data Generator** - is a spark job runs as per schedule time, generates data out of druid and exports data to cloud storage for each requests enabled.
+![Design Image]()
+
+1. **Configure Report API** - This API will be used to submit a request for configuration of a new report.
+2. **Job Scheduler Engine** - This Scheduler submits reports for execution.
+3. **Disable Report API** - This API will mark an existing report as disabled and will be excluded from the list of reports to be executed.
+4. **Report Data Generator** - The report data generator will be a spark job which will generate report data file by executing the query configured in the report configuration against the druid data store. The report data file will then be exported to cloud storage to complete the report execution.
 
 
 ## Configure Report API:
 
 * **Input:**
 
-	- channel
-	- interval
-	- report json
-	- query
+	- ReportName
+	- ChannelId
+	- ReportInterval (e.g. LAST_7_DAYS, LAST_MONTH, CUSTOM_DATES etc.)
+	- JsonQuery
 
 
 	**Request Object**
 	```
 	{
-	    "id": "sunbird.analytics.report.submit",
-	    "ver": "1.0",
-	    "ts": "2019-03-07T12:40:40+05:30",
-	    "params": {
-	        "msgid": "4406df37-cd54-4d8a-ab8d-3939e0223580",
-	        "client_key": "analytics-team"
-	    },
-	    "request": {
-	        "channel_id": "",
-	        "interval": "Last 7 days",
-	        "report_config": {
-	            "id": "usage",
-	            "label": "Diksha Usage Report",
-	            "title": "Diksha Usage Report",
-	            "description": "The report provides a quick summary of the data analysed by the analytics team to track progess of Diksha across states. This report will be used to consolidate insights using various metrics on which Diksha is currently being mapped and will be shared on a weekly basis. The first section of the report will provide a snapshot of the overall health of the Diksha App. This will be followed by individual state sections that provide state-wise status of Diksha",
-	            "dataSource": "/usage/report.json",
-	            "charts": [
-	                {
-	                    "datasets": [
-	                        {
-	                            "dataExpr": "data.Number_of_downloads",
-	                            "label": "# of downloads"
-	                        }
-	                    ],
-	                    "labelsExpr": "data.Date",
-	                    "chartType": "line"
-	                },
-	                {
-	                    "datasets": [
-	                        {
-	                            "dataExpr": "data.Number_of_succesful_scans",
-	                            "label": "# of successful scans"
-	                        }
-	                    ],
-	                    "labelsExpr": "data.Date",
-	                    "chartType": "bar"
-	                }
-	            ],
-	            "table": {
-	                "columnsExpr": "key",
-	                "valuesExpr": "tableData"
-	            },
-	            "downloadUrl": "report_id1/report.csv"
-	        },
-	        "query": {
-	            
-	        }
-	    }
+	   "id":"sunbird.analytics.report.submit",
+	   "ver":"1.0",
+	   "ts":"2019-03-07T12:40:40+05:30",
+	   "params":{
+	      "msgid":"4406df37-cd54-4d8a-ab8d-3939e0223580",
+	      "client_key":"analytics-team"
+	   },
+	   "request":{
+	      "channel_id":"in.ekstep",
+	      "report_name":"avg_collection_downloads"
+	      "report_interval":"LAST_7_DAYS",
+	      "query_json":{
+	         "queryType":"groupBy",
+	         "dataSource":"telemetry-events",
+	         "granularity":"day",
+	         "dimensions":[
+	            "eid"
+	         ],
+	         "aggregations":[
+	            { "type":"count", "name":"context_did", fieldName":"context_did" }
+	         ],
+	         "filter":{
+	            "type":"and",
+	            "fields":[
+	               { "type":"selector", "name":"eid", fieldName":"IMPRESSION" },
+	               { "type":"selector", "name":"edata_type", fieldName":"detail" },
+	               { "type":"selector", "name":"edata_pageid", fieldName":"collection-detail" },
+	               { "type":"selector", "name":"context_pdata_id", fieldName":"prod.diksha.app" }
+	            ]
+	         },
+	         "postAggregations":[
+	            {
+	               "type":"arithmetic",
+	               "name":"avg__edata_value",
+	               "fn":"/",
+	               "fields":[
+	                  { "type":"fieldAccess", "name":"total_edata_value", "fieldName":"total_edata_value" },
+	                  { "type":"fieldAccess", "name":"rows", "fieldName":"rows" }
+	               ]
+	            }
+	         ],
+	         "intervals":[
+	            "2019-02-20T00:00:00.000/2019-01-27T23:59:59.000"
+	         ]
+	      }
+	   }
 	}
 	```
 
-
 * **Output:**
 
-	- Saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "ENABLED"
-	- Save "report-id.json" to azure
-	- Takes druid query from request if any or build druid query from other inputs
-	- save druid query: We have following 2 approaches
+	The individual report configurations can be saved to a Cassandra table. The druid query JSON will be saved to Azure blob storage and the following will be the fields in the report configuration table. The report generator spark job will iterate through the list of enabled reports, insert a record into the platform_db.job_request table, generate the report from druid and update the status of the execution once the execution is complete. We can also include the report execution frequency if necessary.
 
-		**Approach 1:** Save indivisual report queries seperatly in azure 
-                    
-                    druid/queries/report-id-1.txt
-                    druid/queries/report-id-2.txt
+```
+# Schema of table
 
-		**Approach 2:** Save all queries in one xml file like this
-
-		```
-		<?xml version = "1.0" encoding = "utf-8"?>
-		<reports>
-		  <report name="report1" id="report_1" enabled="true">
-		    <query>
-		      <![CDATA[
-		        {
-		          "queryType": "groupBy",
-		          "dataSource": "telemetry-events",
-		          "granularity": "day",
-		          "dimensions": ["eid"],
-		          "aggregations": [
-		            { "type": "count", "name": "context_did", "fieldName": "context_did" }
-		          ],
-		          "intervals": [ "$report_interval" ]
-		          "filter": {
-		            "type": "and",
-		            "fields": [
-		              { "type": "selector", "dimension": "eid", "value": "IMPRESSION" },
-		              { "type": "selector", "dimension": "edata_type", "value": "detail" },
-		              { "type": "selector", "dimension": "edata_pageid", "value": "collection-detail" },
-		              { "type": "selector", "dimension": "context_pdata_id", "value": "prod.diksha.app" }
-		            ]
-		          },
-		          "postAggregations" : [{
-		            "type"   : "arithmetic",
-		            "name"   : "avg__edata_value",
-		            "fn"     : "/",
-		            "fields" : [
-		              { "type" : "fieldAccess", "name" : "total_edata_value", "fieldName" : "total_edata_value" },
-		              { "type" : "fieldAccess", "name" : "rows", "fieldName" : "rows" }
-		            ]
-		          }]
-		        }
-		      ]]>
-		    </query>
-		    <query_params>
-		      <param name="datasource" value="telemetry-events" optional="false"/>
-		      <param name="granularity" value="day" optional="false"/>
-		      <param name="report_interval" value="LAST_7_DAYS" 
-		      <param name="start_date" value="2019-03-01" optional="true"/>
-		      <param name="start_date" value="2019-03-07" optional="true"/>
-		    </query_params>
-		  </report>
-		</reports>
-		```
-
+TABLE platform_db.druid_report_config (
+  report_id text,
+  report_name text,
+  report_interval text,
+  query_engine text,
+  execution_frequency text,
+  is_enabled boolean,
+  report_query_location text,
+  report_output_format text,
+  report_output_location text,
+  report_output_filename text,
+  PRIMARY KEY (report_id) );
+)
+```
+	
 
 ## Disable Report API:
 
@@ -142,27 +103,22 @@ This document describes the design to generate the data for the dashboards from 
 
 * **Output:**
 
-	- saves report-id and job_name as "druid-reports" in cassandra platform_db.job_request table as "DISABLED"
+	- The report will be disabled in the platform_db.druid_report_config Cassandra table
 
 
 ## Report Data Generator Data Product:
 
 * **Input:**
 
-	- Get reports list from config, if null/empty search through cassandra platform_db.job_request table for job_name = "druid-reports" and status = "ENABLED"
-	- Reading from config enables to re-generate reports only for certain requests.
-
-		Example:
-		 If only report-1 & report-2 needs to be re-run - 
-		 	Step1: Update data-product config with above report ids.
-		 	Step2: Run the spark job.
+	Cassandra table where the reports are configured or the XML file with the report configurations.
 
 * **Output:**
 
-	- Uploads report output data to azure
+	Obtain a list of reports which are enabled and extract the druid query from the configuration.
 
 * **Algorithm:**
 
-	- Read druid query from azure and execute for each reports in the list
-	- Updates report data URL complete path in report config json in azure.
+	Uploads the generated report with the configured filename to Azure blob storage.
+
+
 
