@@ -7,7 +7,7 @@
 * Update the current Device_Profile Table
 * Create Extended User Profile 
 
-### Telemetry Sources for designing the tables
+### Telemetry Sources for designing the schemas
 * TODO
 
 
