@@ -1,31 +1,19 @@
-### Purpose
+### Introduction:
 
-* Design the user profile and device profile for future enhancements
+* This document describes the enhanced/derived Device and User Profile schemas, design of how the profile data is captured and how it can be used across various systems.
 
-### Summary
-
-* Update the current Device_Profile Table
-* Create Extended User Profile 
-
-### Telemetry Sources for designing the schemas
-**User Profile**
-* AUDIT Events
-* create user api 
-
-**Device Profile**
-* device register api
-* devicesummarizer data product
+#diagram#
 
 
-### Schema Design
+### Schema Design for both User and Device Profile
 
 ```sql
 #Schema of User Profile
 
-TABLE user_profile (
-   userid text,
-   userrole text,
-   usertype text,
+TABLE user_db.user_profile (
+   user_id text,
+   user_role text,
+   user_type text,
    sign_in_type text,
    user_state text,
    user_district text,
@@ -33,7 +21,7 @@ TABLE user_profile (
    first_access timestamp,
    last_access timestamp,
    device_ids list<text>,
-   last_updatedBy_product text,     // which product updates the table
+   last_updated_by text,
    last_content_played text,
    updating_products list<text>,
    latest_device_accessed text,
@@ -45,8 +33,8 @@ TABLE user_profile (
 ```sql
 #Schema of Device Profile
 
-TABLE device_profile (
-   device_id text PRIMARY KEY,
+TABLE device_db.device_profile (
+   device_id text,
     avg_ts double,
     city text,
     country text,
@@ -63,18 +51,50 @@ TABLE device_profile (
     total_ts double,
     uaspec map<text, text>,
     updated_date timestamp,
-    last_updatedby_product text,
-    updating_products list<text>,
+    last_updated_by text,
+    products_list list<text>,
     user_count bigint,
     producer_id text,
-    producer_version text,
-    fcm text
+    producer_ver text,
+    fcm_token text,
+   PRIMARY KEY (device_id)
 );
 ```
 
-### Design Flow
+### Computation Table:
 
-* 
+|Field|Type|Profile|Description|Computation|Release|
+|-----|----|-------|-----------|-----------|-------|
+|device_id|String|Device|Unique id of device|||
+|total_ts|Double|Device|Total Time spent on device|Device profile updater data product|||
+|total_launches|Long|Device|Number app/portal launches from the device|Device profile updater data product||
+|avg_ts|Double|Device|Average time spent on device|Device profile updater data product||
+|first_access|Timestamp|Device|Timestamp on which device was first accessed|Device profile updater data product||
+|last_access|Timestamp|Device|Timestamp on which device was last accessed|Device profile updater data product||
+|state|String|Device|State from which device is accessed|Device Register API||
+|state_code|String|Device|Device state code|Device Register API||
+|state_code_custom|String|Device|Device custom state code|Device Register API||
+|state_custom|String|Device|Device custom state name|Device Register API||
+|city|String|Device|City from which device is accessed|Device Register API||
+|country|String|Device|Country from which device is accessed|Device Register API||
+|country_code|String|Device|Device country code|Device Register API||
+|district_custom|String|Device|Device custom district name|Device Register API||
+|device_spec|Map<String,String>|Device|Device Specification|Device Register API||
+|uaspec|Map<String,String>|Device|Device user agent data|Device Register API||
+|fcm_token|String|Device|FCM token for app devices|Device Register API||
+|producer_id|String|Device|Producer id for which device belongs to(App/Portal)|Device Register API||
+|producer_ver|String|Device|Version of producer|||
+|user_count|Long|Device|Unique users accessed from the device|||
+|last_updated_by|String|Device||||
+|products_list|List<String>|Device||||
+|||||||
+|||||||
+|||||||
+
+ 
+### Challenges:
+- Possibility of change in user_role for APP users.
+- 
 
 
 
